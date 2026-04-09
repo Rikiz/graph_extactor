@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Iterable, Optional
 
 from .app import CodeGraphApplication
+from .config import load_runtime_env
 from .graph_builder import build_repo_graph
 from .repo_manager import RepoManager
 
@@ -24,6 +25,7 @@ def _split_repos(value: str) -> list[str]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Build code graphs in Neo4j and analyze cross-repo links.")
     parser.add_argument("--registry-path", type=Path, default=None, help="Optional path for repo group registry JSON.")
+    parser.add_argument("--env-file", type=Path, default=None, help="Optional .env file path. Defaults to searching current directory and parents.")
     parser.add_argument("--log-level", default="INFO", choices=["DEBUG", "INFO", "WARNING", "ERROR"], help="Logging level.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -52,6 +54,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     logging.basicConfig(level=getattr(logging, args.log_level), format="%(levelname)s %(name)s - %(message)s")
+    load_runtime_env(env_file=args.env_file)
 
     if args.command == "build-repo":
         result = build_repo_graph(args.repo_name, args.repo_path, args.repo_type)
@@ -71,7 +74,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
         return 0
 
     if args.command == "build-all":
-        with CodeGraphApplication(registry_path=args.registry_path) as app:
+        with CodeGraphApplication(registry_path=args.registry_path, env_file=args.env_file) as app:
             result = app.build_and_analyze(
                 backend_repo_path=args.backend_repo_path,
                 gateway_repo_path=args.gateway_repo_path,

@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict, Optional
 
+from .config import load_runtime_env
 from .graph_builder import build_repo_graph
 from .neo4j_writer import Neo4jWriter
 from .repo_manager import RepoManager
@@ -11,9 +12,11 @@ from .repo_manager import RepoManager
 class CodeGraphApplication:
     """High-level application service for multi-repo graph construction."""
 
-    def __init__(self, writer=None, registry_path: Optional[Path] = None) -> None:
+    def __init__(self, writer=None, registry_path: Optional[Path] = None, env_file: Optional[Path] = None) -> None:
         self._owns_writer = writer is None
-        self.writer = writer or Neo4jWriter.from_env()
+        self.env_file = env_file
+        load_runtime_env(env_file=env_file)
+        self.writer = writer or Neo4jWriter.from_env(env_file=env_file)
         self.registry_path = registry_path
 
     def close(self) -> None:

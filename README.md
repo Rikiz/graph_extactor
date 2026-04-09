@@ -167,21 +167,62 @@ cd graph_extactor
 
 推荐使用虚拟环境：
 
+Linux / macOS:
+
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
+Windows PowerShell:
+
+```powershell
+py -3 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+```
+
+如果 PowerShell 提示脚本执行被禁用，可先执行一次：
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
 ### 3. 配置 Neo4j
 
-复制环境变量：
+项目现在支持两种配置方式：
+
+1. 直接设置环境变量
+2. 在运行目录放置 `.env` 文件，程序自动加载
+
+最推荐的做法是直接使用 `.env`。
+
+复制模板：
 
 ```bash
 cp .env.example .env
 ```
 
-然后设置：
+`.env` 示例：
+
+```dotenv
+NEO4J_URI=bolt://localhost:7687
+NEO4J_USER=neo4j
+NEO4J_PASSWORD=your-password
+NEO4J_DATABASE=neo4j
+```
+
+说明：
+
+- CLI 默认会自动查找当前目录及上级目录中的 `.env`
+- 也可以显式指定：`--env-file /path/to/.env`
+- 系统环境变量优先级高于 `.env`
+- 本项目不会自动启动 Neo4j，只负责连接并写入已有实例
+
+如果你不想用 `.env`，也可以直接设置环境变量。
+
+Linux / macOS:
 
 ```bash
 export NEO4J_URI=bolt://localhost:7687
@@ -190,67 +231,119 @@ export NEO4J_PASSWORD=your-password
 export NEO4J_DATABASE=neo4j
 ```
 
-说明：
+Windows PowerShell:
 
-- 本项目默认不会自己启动 Neo4j
-- 你需要先确保 Neo4j 可连接
+```powershell
+$env:NEO4J_URI="bolt://localhost:7687"
+$env:NEO4J_USER="neo4j"
+$env:NEO4J_PASSWORD="your-password"
+$env:NEO4J_DATABASE="neo4j"
+```
+
+Windows CMD:
+
+```cmd
+set NEO4J_URI=bolt://localhost:7687
+set NEO4J_USER=neo4j
+set NEO4J_PASSWORD=your-password
+set NEO4J_DATABASE=neo4j
+```
+
+Neo4j 服务要求：
+
 - 建议使用 Neo4j 5.x
+- Bolt 连接默认类似 `bolt://localhost:7687`
+- 浏览器控制台通常是 `http://localhost:7474`
+
+### 4. 启动 Neo4j 的常见方式
+
+#### 方式 A：Neo4j Desktop
+
+- 安装 Neo4j Desktop
+- 新建一个本地 DBMS
+- 启动数据库
+- 记录用户名、密码、Bolt 地址
+
+#### 方式 B：Docker
+
+```bash
+docker run \
+  --name code-graph-neo4j \
+  -p 7474:7474 \
+  -p 7687:7687 \
+  -e NEO4J_AUTH=neo4j/your-password \
+  -d neo4j:5
+```
+
+第一次启动后：
+
+- `NEO4J_URI=bolt://localhost:7687`
+- `NEO4J_USER=neo4j`
+- `NEO4J_PASSWORD=your-password`
+
+## 快速开始
+
+假设你已经有 3 个仓库：
+
+- `/data/repos/backend`
+- `/data/repos/gateway`
+- `/data/repos/frontend`
+
+### 快速开始：Linux / macOS
+
+```bash
+git clone https://github.com/Rikiz/graph_extactor.git
+cd graph_extactor
+
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+
+cp .env.example .env
+# 编辑 .env，填入真实 Neo4j 连接信息
+
+code-graph build-all \
+  --backend-repo-path /data/repos/backend \
+  --gateway-repo-path /data/repos/gateway \
+  --frontend-repo-path /data/repos/frontend \
+  --group-name default_group
+```
+
+### 快速开始：Windows PowerShell
+
+```powershell
+git clone https://github.com/Rikiz/graph_extactor.git
+cd graph_extactor
+
+py -3 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+
+Copy-Item .env.example .env
+# 编辑 .env，填入真实 Neo4j 连接信息
+
+code-graph build-all `
+  --backend-repo-path D:\repos\backend `
+  --gateway-repo-path D:\repos\gateway `
+  --frontend-repo-path D:\repos\frontend `
+  --group-name default_group
+```
 
 ## 使用方式
 
-### 方式 1：Python API
+### 运行前提
 
-```python
-from code_graph.app import CodeGraphApplication
+执行任意命令前，请确认：
 
-with CodeGraphApplication() as app:
-    app.build_repo("backend", "/path/to/backend", "backend")
-    app.build_repo("gateway", "/path/to/gateway", "gateway")
-    app.build_repo("frontend", "/path/to/frontend", "frontend")
-    app.create_group("default_group", ["frontend", "gateway", "backend"])
-    result = app.analyze_group("default_group")
-    print(result)
-```
+- Neo4j 已经启动
+- `.env` 或环境变量已配置
+- `backend/gateway/frontend` 路径都可访问
 
-### 方式 2：CLI
+### 常见运行模式
 
-安装后可直接用：
+#### 模式 1：一条命令完成三仓构图和跨仓分析
 
-```bash
-code-graph --help
-```
-
-也可以：
-
-```bash
-python -m code_graph --help
-```
-
-### 构建单仓图
-
-```bash
-code-graph build-repo \
-  --repo-name backend \
-  --repo-type backend \
-  --repo-path /path/to/backend
-```
-
-### 创建 Repo Group
-
-```bash
-code-graph create-group \
-  --name default_group \
-  --repos frontend,gateway,backend
-```
-
-### 执行跨仓分析
-
-```bash
-code-graph analyze-group \
-  --name default_group
-```
-
-### 一次性构建三仓并分析
+最推荐，适合首次构图或批量重建：
 
 ```bash
 code-graph build-all \
@@ -258,6 +351,98 @@ code-graph build-all \
   --gateway-repo-path /path/to/gateway \
   --frontend-repo-path /path/to/frontend \
   --group-name default_group
+```
+
+输出包含：
+
+- backend 构图统计
+- gateway 构图统计
+- frontend 构图统计
+- 跨仓关系分析统计
+
+#### 模式 2：分两阶段执行
+
+先分别构图：
+
+```bash
+code-graph build-repo --repo-name backend --repo-type backend --repo-path /path/to/backend
+code-graph build-repo --repo-name gateway --repo-type gateway --repo-path /path/to/gateway
+code-graph build-repo --repo-name frontend --repo-type frontend --repo-path /path/to/frontend
+```
+
+然后创建分组：
+
+```bash
+code-graph create-group --name default_group --repos frontend,gateway,backend
+```
+
+最后单独做跨仓分析：
+
+```bash
+code-graph analyze-group --name default_group
+```
+
+这更适合：
+
+- 单独调试某一个 repo 的解析效果
+- 阶段 1 和阶段 2 分开跑
+- 需要重复执行 `analyze-group` 观察匹配规则变化
+
+### 指定自定义 `.env`
+
+如果配置文件不在当前目录，可以显式传入：
+
+```bash
+code-graph --env-file /secure/path/neo4j.env build-all \
+  --backend-repo-path /path/to/backend \
+  --gateway-repo-path /path/to/gateway \
+  --frontend-repo-path /path/to/frontend
+```
+
+### 指定自定义 group registry 文件
+
+默认 group registry 存在当前工作目录下的 `.repo_groups.json`。
+
+如果你想把它放到固定位置：
+
+```bash
+code-graph --registry-path /data/config/repo-groups.json create-group \
+  --name prod_group \
+  --repos frontend,gateway,backend
+```
+
+后续分析也要用同一个 `--registry-path`：
+
+```bash
+code-graph --registry-path /data/config/repo-groups.json analyze-group --name prod_group
+```
+
+### 使用 Python API
+
+适合嵌入你自己的调度脚本、ETL 或平台服务。
+
+```python
+from pathlib import Path
+from code_graph.app import CodeGraphApplication
+
+with CodeGraphApplication(env_file=Path(".env")) as app:
+    app.build_repo("backend", "/path/to/backend", "backend")
+    app.build_repo("gateway", "/path/to/gateway", "gateway")
+    app.build_repo("frontend", "/path/to/frontend", "frontend")
+    app.create_group("default_group", ["frontend", "gateway", "backend"])
+    result = app.analyze_group("default_group")
+    print(result)
+```
+### 查看帮助
+
+```bash
+code-graph --help
+```
+
+如果未安装为可执行脚本，也可以：
+
+```bash
+python -m code_graph --help
 ```
 
 ## 输出示例
