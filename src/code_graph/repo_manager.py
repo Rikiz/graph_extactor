@@ -39,36 +39,43 @@ class RepoManager:
 
     def analyze_group(self, name: str):
         writer = self.writer or Neo4jWriter.from_env()
-        registry = self._load_registry()
-        if name not in registry:
-            raise KeyError(f"Unknown group: {name}")
-        repos = registry[name]["repos"]
-        invalid = [repo for repo in repos if repo not in ALLOWED_REPOS]
-        if invalid:
-            raise ValueError(f"Group {name} contains unsupported repos: {', '.join(invalid)}")
+        owns_writer = self.writer is None
+        try:
+            registry = self._load_registry()
+            if name not in registry:
+                raise KeyError(f"Unknown group: {name}")
+            repos = registry[name]["repos"]
+            invalid = [repo for repo in repos if repo not in ALLOWED_REPOS]
+            if invalid:
+                raise ValueError(f"Group {name} contains unsupported repos: {', '.join(invalid)}")
 
-        frontend_urls = writer.load_nodes("FrontendUrl", "frontend") if "frontend" in repos else []
-        mapping_rules = writer.load_nodes("MappingRule", "frontend") if "frontend" in repos else []
-        gateway_routes = writer.load_nodes("GatewayRoute", "gateway") if "gateway" in repos else []
-        backend_apis = writer.load_nodes("BackendApi", "backend") if "backend" in repos else []
+            frontend_urls = writer.load_nodes("FrontendUrl", "frontend") if "frontend" in repos else []
+            mapping_rules = writer.load_nodes("MappingRule", "frontend") if "frontend" in repos else []
+            gateway_routes = writer.load_nodes("GatewayRoute", "gateway") if "gateway" in repos else []
+            backend_apis = writer.load_nodes("BackendApi", "backend") if "backend" in repos else []
 
-        uses_mapping = match_frontend_to_mapping(frontend_urls, mapping_rules)
-        mapping_to_gateway = match_mapping_to_gateway(mapping_rules, gateway_routes)
-        direct_calls = match_frontend_to_gateway(frontend_urls, gateway_routes)
-        derived_calls = derive_frontend_to_gateway(uses_mapping, mapping_to_gateway)
-        routes_to = match_gateway_to_backend(gateway_routes, backend_apis)
-        all_relations = merge_relations(uses_mapping, mapping_to_gateway, direct_calls, derived_calls, routes_to)
+            uses_mapping = match_frontend_to_mapping(frontend_urls, mapping_rules)
+            mapping_to_gateway = match_mapping_to_gateway(mapping_rules, gateway_routes)
+            direct_calls = match_frontend_to_gateway(frontend_urls, gateway_routes)
+            derived_calls = derive_frontend_to_gateway(uses_mapping, mapping_to_gateway)
+            routes_to = match_gateway_to_backend(gateway_routes, backend_apis)
+            all_relations = merge_relations(uses_mapping, mapping_to_gateway, direct_calls, derived_calls, routes_to)
 
-        writer.write_match_relations(all_relations)
-        return {
-            "group": name,
-            "repos": repos,
-            "relations_created": len(all_relations),
-            "uses_mapping": len(uses_mapping),
-            "maps_to": len(mapping_to_gateway),
-            "calls": len(merge_relations(direct_calls, derived_calls)),
-            "routes_to": len(routes_to),
-        }
+            writer.write_match_relations(all_relations)
+            return {
+                "group": name,
+                "repos": repos,
+                "relations_created": len(all_relations),
+                "uses_mapping": len(uses_mapping),
+                "maps_to": len(mapping_to_gateway),
+                "calls": len(merge_relations(direct_calls, derived_calls)),
+                "routes_to": len(routes_to),
+            }
+        finally:
+            if owns_writer:
+                close = getattr(writer, "close", None)
+                if callable(close):
+                    close()
 
 
 def create_group(name: str, repos: List[str], registry_path: Optional[Path] = None) -> None:

@@ -27,7 +27,7 @@ def _extract_base_path(doc: Dict) -> str:
             if not url:
                 continue
             split = urlsplit(url)
-            return split.path or url
+            return split.path or ""
     return ""
 
 

@@ -3,7 +3,14 @@ from __future__ import annotations
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from .models import BackendApiRecord, FrontendUrlRecord, GatewayRouteRecord, MappingRuleRecord, MatchRelation
-from .utils import candidate_path_match, clean_path, method_compatible, normalize_path, prefix_stripped_candidates
+from .utils import (
+    candidate_path_match,
+    clean_path,
+    method_compatible,
+    normalize_method,
+    normalize_path,
+    prefix_stripped_candidates,
+)
 
 
 def _relation_key(rel: MatchRelation) -> Tuple:
@@ -17,21 +24,39 @@ def _add_best_relation(store: Dict[Tuple, MatchRelation], relation: MatchRelatio
         store[key] = relation
 
 
-def _path_match(source_path: Optional[str], target_path: Optional[str], left_method: Optional[str], right_method: Optional[str], allow_any: bool = False) -> Optional[Tuple[str, float]]:
+def _path_match(
+    source_path: Optional[str],
+    target_path: Optional[str],
+    left_method: Optional[str],
+    right_method: Optional[str],
+    allow_any: bool = False,
+    unknown_method_as_candidate: bool = False,
+) -> Optional[Tuple[str, float]]:
+    left_normalized_method = normalize_method(left_method)
+    right_normalized_method = normalize_method(right_method)
     if not method_compatible(left_method, right_method, allow_any=allow_any):
         return None
+    missing_method = unknown_method_as_candidate and (
+        left_normalized_method is None or right_normalized_method is None
+    )
     if clean_path(source_path) == clean_path(target_path):
+        if missing_method:
+            return ("candidate", 0.50)
         return ("exact", 1.0)
     source_norm = normalize_path(source_path)
     target_norm = normalize_path(target_path)
     if source_norm == target_norm:
+        if missing_method:
+            return ("candidate", 0.50)
         return ("normalized", 0.85)
     source_candidates = prefix_stripped_candidates(source_path)
     target_candidates = prefix_stripped_candidates(target_path)
     if source_candidates.intersection(target_candidates):
+        if missing_method:
+            return ("candidate", 0.50)
         return ("normalized_prefix_stripped", 0.70)
     if candidate_path_match(source_path, target_path):
-        confidence = 0.50 if left_method in {None, "ANY"} or right_method in {None, "ANY"} else 0.40
+        confidence = 0.50 if left_normalized_method in {None, "ANY"} or right_normalized_method in {None, "ANY"} else 0.40
         return ("candidate", confidence)
     return None
 
@@ -40,9 +65,23 @@ def match_frontend_to_gateway(frontend_urls: Iterable[FrontendUrlRecord], gatewa
     relations: Dict[Tuple, MatchRelation] = {}
     for frontend in frontend_urls:
         for gateway in gateway_routes:
-            matched = _path_match(frontend.raw_url, gateway.full_path, frontend.http_method, gateway.method, allow_any=True)
+            matched = _path_match(
+                frontend.raw_url,
+                gateway.full_path,
+                frontend.http_method,
+                gateway.method,
+                allow_any=True,
+                unknown_method_as_candidate=True,
+            )
             if not matched:
-                matched = _path_match(frontend.normalized_url, gateway.full_path, frontend.http_method, gateway.method, allow_any=True)
+                matched = _path_match(
+                    frontend.normalized_url,
+                    gateway.full_path,
+                    frontend.http_method,
+                    gateway.method,
+                    allow_any=True,
+                    unknown_method_as_candidate=True,
+                )
             if not matched:
                 continue
             match_type, confidence = matched
@@ -126,7 +165,11 @@ def match_mapping_to_gateway(mapping_rules: Iterable[MappingRuleRecord], gateway
                     match_type, confidence = "mapping_target_normalized", 0.85
                 else:
                     match_type, confidence = "mapping_uri_fallback_normalized", 0.75
-            elif mapping.target_service and candidate_path_match(mapping_path, gateway.full_path):
+            elif (
+                mapping.target_service
+                and candidate_path_match(mapping_path, gateway.full_path)
+                and method_compatible(mapping.method, gateway.method, allow_any=True)
+            ):
                 match_type, confidence = "candidate", 0.55
             elif candidate_path_match(mapping_path, gateway.full_path) and method_compatible(mapping.method, gateway.method, allow_any=True):
                 match_type, confidence = "candidate", 0.50

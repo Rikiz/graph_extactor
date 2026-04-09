@@ -31,6 +31,7 @@ FETCH_CALL_RE = re.compile(
     re.MULTILINE | re.DOTALL,
 )
 OBJECT_CALL_RE = re.compile(r"(?P<callee>axios|request)\(\s*\{(?P<body>.*?)\}\s*\)", re.MULTILINE | re.DOTALL)
+CONFIG_CALL_RE = re.compile(r"(?P<callee>axios|request)\(\s*(?P<arg>[A-Za-z_][A-Za-z0-9_]*)\s*\)", re.MULTILINE)
 
 
 def _strip_wrapping_quotes(expr: str) -> str:
@@ -44,6 +45,8 @@ def _extract_object_props(body: str) -> Dict[str, str]:
     props: Dict[str, str] = {}
     for match in re.finditer(r"\b(?P<key>url|method)\s*:\s*(?P<value>`[^`]*`|\"[^\"]*\"|'[^']*'|[A-Za-z_][A-Za-z0-9_]*\([^)]*\)|[A-Za-z_][A-Za-z0-9_]*)", body):
         props[match.group("key")] = match.group("value").strip()
+    for match in re.finditer(r"(?<!:)\b(?P<key>url|method)\b(?=\s*(?:,|$))", body):
+        props.setdefault(match.group("key"), match.group("key"))
     return props
 
 
@@ -62,6 +65,20 @@ def _collect_symbols(source: str) -> Tuple[Dict[str, str], Dict[str, Dict[str, s
         function_symbols[match.group("name")] = match.group("expr").strip()
 
     return string_symbols, object_symbols, function_symbols
+
+
+def _resolve_object_url_and_method(
+    props: Dict[str, str],
+    string_symbols: Dict[str, str],
+    function_symbols: Dict[str, str],
+) -> Tuple[Optional[str], Optional[str]]:
+    url_expr = props.get("url")
+    method_expr = props.get("method")
+    resolved_url = _resolve_expr(url_expr, string_symbols, function_symbols) if url_expr else None
+    resolved_method = _resolve_expr(method_expr, string_symbols, function_symbols) if method_expr else None
+    if resolved_method is None and method_expr:
+        resolved_method = _strip_wrapping_quotes(method_expr)
+    return resolved_url, resolved_method
 
 
 def _resolve_template(expr: str, string_symbols: Dict[str, str], function_symbols: Dict[str, str], depth: int) -> Optional[str]:
@@ -178,14 +195,20 @@ def parse_typescript_source(source: str, file_path: str, repo: str) -> List[Fron
 
     for match in OBJECT_CALL_RE.finditer(source):
         props = _extract_object_props(match.group("body"))
-        url_expr = props.get("url")
-        method_expr = props.get("method")
-        if not url_expr:
-            continue
-        resolved = _resolve_expr(url_expr, string_symbols, function_symbols)
+        resolved, method = _resolve_object_url_and_method(props, string_symbols, function_symbols)
         if not maybe_url(resolved):
             continue
-        method = _strip_wrapping_quotes(method_expr) if method_expr else None
+        record = _make_record(repo, file_path, resolved or "", method, match.group("callee"), source, match.start())
+        if record:
+            records.append(record)
+
+    for match in CONFIG_CALL_RE.finditer(source):
+        props = object_symbols.get(match.group("arg"))
+        if not props:
+            continue
+        resolved, method = _resolve_object_url_and_method(props, string_symbols, function_symbols)
+        if not maybe_url(resolved):
+            continue
         record = _make_record(repo, file_path, resolved or "", method, match.group("callee"), source, match.start())
         if record:
             records.append(record)

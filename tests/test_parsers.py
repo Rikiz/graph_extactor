@@ -45,6 +45,21 @@ def test_gateway_yaml_parser_extracts_server_base_path():
     assert {record.method for record in records} == {"GET", "DELETE"}
 
 
+def test_gateway_yaml_parser_ignores_host_when_server_has_no_path():
+    doc = {
+        "openapi": "3.0.1",
+        "servers": [{"url": "https://example.com"}],
+        "paths": {
+            "/orders/{id}": {"get": {}},
+        },
+    }
+
+    records = parse_gateway_spec_source(doc, "/tmp/gateway.yaml", "gateway")
+
+    assert len(records) == 1
+    assert records[0].full_path == "/orders/{id}"
+
+
 def test_typescript_parser_extracts_literal_template_and_function_urls():
     source = """
     const BASE = "/api";
@@ -62,6 +77,21 @@ def test_typescript_parser_extracts_literal_template_and_function_urls():
     assert ("GET", "/api/users/{var}") in by_method
     assert ("POST", "/health") in by_method
     assert ("DELETE", "/orders/{var}") in by_method
+
+
+def test_typescript_parser_extracts_config_variable_calls():
+    source = """
+    const method = "PATCH";
+    const cfg = { url: "/users/profile", method };
+
+    axios(cfg);
+    """
+
+    records = parse_typescript_source(source, "/tmp/app.ts", "frontend")
+
+    assert len(records) == 1
+    assert records[0].raw_url == "/users/profile"
+    assert records[0].http_method == "PATCH"
 
 
 def test_json_parser_extracts_mapping_rules_and_defaults_method():

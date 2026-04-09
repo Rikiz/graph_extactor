@@ -8,10 +8,17 @@ version = "0.1.0"
 description = "Multi-repo code graph builder and cross-repo call analyzer backed by Neo4j."
 readme = "README.md"
 requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [
+  {name = "Rikiz"},
+]
 dependencies = [
   "PyYAML>=6.0",
   "neo4j>=5.20.0",
 ]
+
+[project.scripts]
+code-graph = "code_graph.cli:main"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]

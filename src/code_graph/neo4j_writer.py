@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Dict, List, Sequence, Tuple
 
 from .config import Neo4jConfig
 from .models import DefinesRelation, MatchRelation, NodeRecord, build_record
@@ -23,6 +23,12 @@ class Neo4jWriter:
 
     def close(self) -> None:
         self._driver.close()
+
+    def __enter__(self) -> "Neo4jWriter":
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()
 
     def ensure_constraints(self) -> None:
         statements = [

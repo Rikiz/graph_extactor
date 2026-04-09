@@ -55,30 +55,38 @@ def build_repo_graph(
         raise FileNotFoundError(f"Repository path does not exist: {repo_root}")
 
     graph_writer = writer or Neo4jWriter.from_env()
-    graph_writer.ensure_constraints()
+    owns_writer = writer is None
+    try:
+        graph_writer.ensure_constraints()
 
-    files = scan_files(repo_root, repository_suffixes(repo_type))
-    file_records = [
-        FileRecord(repo=repo_name, file_path=str(path), file_type=path.suffix.lower().lstrip(".")) for path in files
-    ]
-    entity_records: List[EntityRecord] = []
-    defines_relations: List[DefinesRelation] = []
+        files = scan_files(repo_root, repository_suffixes(repo_type))
+        file_records = [
+            FileRecord(repo=repo_name, file_path=str(path), file_type=path.suffix.lower().lstrip(".")) for path in files
+        ]
+        entity_records: List[EntityRecord] = []
+        defines_relations: List[DefinesRelation] = []
 
-    for path, file_record in zip(files, file_records):
-        parsed = _parse_file(repo_type, path, repo_name)
-        entity_records.extend(parsed)
-        defines_relations.extend(DefinesRelation(file_record=file_record, target_record=record) for record in parsed)
+        for path, file_record in zip(files, file_records):
+            parsed = _parse_file(repo_type, path, repo_name)
+            entity_records.extend(parsed)
+            defines_relations.extend(DefinesRelation(file_record=file_record, target_record=record) for record in parsed)
 
-    deduped_nodes = dedupe_records([*file_records, *entity_records])
-    graph_writer.upsert_nodes(deduped_nodes)
-    graph_writer.write_defines_relations(defines_relations)
+        deduped_nodes = dedupe_records([*file_records, *entity_records])
+        graph_writer.upsert_nodes(deduped_nodes)
+        graph_writer.write_defines_relations(defines_relations)
 
-    summary = {
-        "files_scanned": len(files),
-        "file_nodes": len(file_records),
-        "entity_nodes": len(entity_records),
-        "defines_relations": len(defines_relations),
-    }
-    for label in ("BackendApi", "GatewayRoute", "FrontendUrl", "MappingRule"):
-        summary[label] = sum(1 for record in entity_records if record.LABEL == label)
-    return summary
+        deduped_entity_records = [record for record in deduped_nodes if record.LABEL != "File"]
+        summary = {
+            "files_scanned": len(files),
+            "file_nodes": len(file_records),
+            "entity_nodes": len(deduped_entity_records),
+            "defines_relations": len(defines_relations),
+        }
+        for label in ("BackendApi", "GatewayRoute", "FrontendUrl", "MappingRule"):
+            summary[label] = sum(1 for record in deduped_entity_records if record.LABEL == label)
+        return summary
+    finally:
+        if owns_writer:
+            close = getattr(graph_writer, "close", None)
+            if callable(close):
+                close()

@@ -54,6 +54,32 @@ def test_matcher_handles_exact_and_prefix_normalized_matches():
     assert result[("/proxy/api/users/${id}", "/api/users/{id}")].match_type == "normalized_prefix_stripped"
 
 
+def test_unknown_frontend_method_falls_back_to_candidate():
+    frontend = FrontendUrlRecord(
+        repo="frontend",
+        raw_url="/api/users",
+        normalized_url="/api/users",
+        http_method=None,
+        call_name="fetch",
+        file_path="/tmp/app.ts",
+        function_name=None,
+    )
+    gateway = GatewayRouteRecord(
+        repo="gateway",
+        method="GET",
+        full_path="/api/users",
+        base_path=None,
+        spec_title=None,
+        file_path="/tmp/gateway.yaml",
+    )
+
+    relations = match_frontend_to_gateway([frontend], [gateway])
+
+    assert len(relations) == 1
+    assert relations[0].match_type == "candidate"
+    assert relations[0].confidence == 0.50
+
+
 def test_mapping_priority_and_derived_calls():
     frontend = FrontendUrlRecord(
         repo="frontend",
@@ -103,3 +129,26 @@ def test_mapping_priority_and_derived_calls():
     assert ("CALLS", "mapping_derived") in rel_types
     assert ("ROUTES_TO", "exact") in rel_types
     assert rel_types[("CALLS", "mapping_derived")].confidence == 0.95
+
+
+def test_target_service_candidate_does_not_override_explicit_method_conflict():
+    mapping = MappingRuleRecord(
+        repo="frontend",
+        uri="/client/orders/{id}",
+        method="POST",
+        target_uri="/gateway/orders/{id}",
+        target_service="gateway",
+        file_path="/tmp/mapping.json",
+    )
+    gateway = GatewayRouteRecord(
+        repo="gateway",
+        method="GET",
+        full_path="/gateway/orders/{id}",
+        base_path=None,
+        spec_title=None,
+        file_path="/tmp/gateway.yaml",
+    )
+
+    relations = match_mapping_to_gateway([mapping], [gateway])
+
+    assert relations == []
